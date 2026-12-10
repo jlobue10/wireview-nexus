@@ -65,34 +65,36 @@ impl Canvas {
         if x1 < x0 || y1 < y0 {
             return;
         }
-        let (w, h) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+        let (w, h) = (
+            (i64::from(x1) - i64::from(x0) + 1) as f32,
+            (i64::from(y1) - i64::from(y0) + 1) as f32,
+        );
         let r = (radius as f32).min(w / 2.0).min(h / 2.0).max(0.0);
-        let (left, right) = (x0 as f32 + r, (x1 + 1) as f32 - r);
-        let (top, bottom) = (y0 as f32 + r, (y1 + 1) as f32 - r);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                // Distance of the pixel centre from the nearest corner circle.
-                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-                let dx = if cx < left {
-                    left - cx
-                } else if cx > right {
-                    cx - right
-                } else {
-                    0.0
-                };
-                let dy = if cy < top {
-                    top - cy
-                } else if cy > bottom {
-                    cy - bottom
-                } else {
-                    0.0
-                };
-                // Slightly tighter than the true circle: small radii then cut
-                // the same pixels as the frames this was modelled on.
-                let reach = (r - 0.25).max(0.0);
-                if dx * dx + dy * dy <= reach * reach {
-                    self.put(x, y, c);
-                }
+        let (left, right) = (x0 as f32 + r, (i64::from(x1) + 1) as f32 - r);
+        let (top, bottom) = (y0 as f32 + r, (i64::from(y1) + 1) as f32 - r);
+        let reach = (r - 0.25).max(0.0);
+        let (first, last) = (x0.max(0), x1.min(W as i32 - 1));
+        for y in y0.max(0)..=y1.min(H as i32 - 1) {
+            let cy = y as f32 + 0.5;
+            let dy = (top - cy).max(cy - bottom).max(0.0);
+            // Each row intersects the rounded rectangle in one span.
+            // Test the corners with the original distance rule, then fill
+            // the interior directly without testing each pixel.
+            let inside = |x| {
+                let cx = x as f32 + 0.5;
+                let dx = (left - cx).max(cx - right).max(0.0);
+                dx * dx + dy * dy <= reach * reach
+            };
+            let Some(start) = (first..=last).find(|&x| inside(x)) else {
+                continue;
+            };
+            let end = (start..=last).rfind(|&x| inside(x)).unwrap_or(start);
+            let offset = y as usize * W * 4;
+            for pixel in self.px[offset + start as usize * 4..offset + (end as usize + 1) * 4]
+                .as_chunks_mut::<4>()
+                .0
+            {
+                pixel[..3].copy_from_slice(&c);
             }
         }
     }
